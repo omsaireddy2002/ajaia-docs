@@ -17,7 +17,7 @@
 ## Links
 
 - **Live app:** https://ajaia-docs-27fz.onrender.com (free tier; the first load can take about 50 seconds)
-- **Walkthrough video:** [VIDEO_URL]
+- **Walkthrough video:** https://www.loom.com/share/58e7fc0963484c6eb40eef40d499107a
 
 ## How to test sharing
 
