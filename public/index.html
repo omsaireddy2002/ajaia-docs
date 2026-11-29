@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Collab Docs</title>
+  <link href="https://cdn.jsdelivr.net/npm/quill@2.0.3/dist/quill.snow.css" rel="stylesheet" />
+  <link href="styles.css" rel="stylesheet" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">Collab Docs</div>
+    <input id="title" class="title-input" type="text" maxlength="200" placeholder="No document open" disabled />
+    <span id="saveStatus" class="save-status"></span>
+    <button id="saveBtn" disabled>Save</button>
+    <button id="shareBtn" disabled>Share</button>
+    <div class="user-box">
+      <label for="userSelect">Log in as <span class="badge">mocked auth</span></label>
+      <select id="userSelect"><option value="">— choose user —</option></select>
+    </div>
+  </header>
+
+  <div id="errorBar" class="error-bar hidden" role="alert">
+    <span id="errorText"></span>
+    <button id="errorClose" aria-label="Dismiss">×</button>
+  </div>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <button id="newBtn" class="primary" disabled>+ New document</button>
+
+      <div class="import-box">
+        <label class="import-label">
+          Import file
+          <input id="importInput" type="file" accept=".txt,.md" disabled />
+        </label>
+        <small>Supported: .txt, .md (max 1 MB)</small>
+      </div>
+
+      <section>
+        <h3>My documents</h3>
+        <ul id="ownedList" class="doc-list"></ul>
+      </section>
+      <section>
+        <h3>Shared with me</h3>
+        <ul id="sharedList" class="doc-list"></ul>
+      </section>
+    </aside>
+
+    <main class="main">
+      <div id="emptyState" class="empty-state">
+        <p id="emptyText">Choose a user from “Log in as” to get started.</p>
+      </div>
+      <div id="editorWrap" class="hidden">
+        <div id="docMeta" class="doc-meta"></div>
+        <div id="editor"></div>
+      </div>
+    </main>
+  </div>
+
+  <dialog id="shareDialog">
+    <form id="shareForm" method="dialog">
+      <h3>Share document</h3>
+      <p class="muted">Shared users can view and edit content. Only you (the owner) can rename or share.</p>
+      <label>Username
+        <input id="shareUsername" type="text" placeholder="e.g. bob" required />
+      </label>
+      <div id="shareError" class="inline-error"></div>
+      <div class="dialog-actions">
+        <button type="button" id="shareCancel">Cancel</button>
+        <button type="submit" class="primary">Share</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="https://cdn.jsdelivr.net/npm/quill@2.0.3/dist/quill.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
