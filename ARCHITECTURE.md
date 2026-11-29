@@ -96,12 +96,17 @@ The `loadDoc` middleware handles each `:id` route the same way: it validates the
 
   That makes 7 automated tests in total. They check the saved data, not only the status codes.
 - **12-check live smoke test** against the deployed app on Atlas, plus manual testing with alice and bob in two browser tabs.
+- **Browser checks in headless Chrome:**
+  - autosave, search, reopening the last document after a reload, and the AI preview flow
+  - a 12-case test of how AI results are applied, covering replace and insert next to lists, headings and partial selections
+  - live UI checks of AI Assist on the deployed site
 
 ## Intentionally deprioritized
 
 - **Real authentication:** a dropdown and header are enough to demonstrate ownership and sharing rules.
 - **Deleting documents**
-- **Real-time collaboration:** edits are saved explicitly, and the last save wins.
+- **Real-time collaboration:** edits autosave, but there is no live sync between users, and the last save wins.
+- **Role-based sharing** (viewer vs editor) and removing access
 - **Version history**
 - **`.docx` import**
 - **Nested lists in Markdown export:** they are flattened.
@@ -119,9 +124,10 @@ The `loadDoc` middleware handles each `:id` route the same way: it validates the
 **Incomplete or limited:**
 
 - no conflict handling when two users edit at the same time
-- no unshare
+- no unshare and no view-only role
 - mocked auth only
 - nested lists export flat
+- the AI rate limit is held in memory, per server instance, and resets on restart
 
 ## Next, with 2–4 more hours
 

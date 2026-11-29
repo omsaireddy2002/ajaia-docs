@@ -32,15 +32,41 @@ Maximum size is **1 MB**. Any other file type is rejected with a clear error.
 
 Authentication is **mocked**: there are no passwords. Each new tab starts logged in as **alice**. Switch users with the **"Log in as"** dropdown in the top bar. Three users are seeded: **alice**, **bob** and **carol**.
 
+A demo document, **"Product Launch Plan"**, is owned by alice and already shared with bob.
+
 Each browser tab keeps its own login, so you can view two users side by side:
 
-1. **Tab 1:** log in as **alice**. Open a document under "My documents", or click **+ New document**, add some formatted text. It saves automatically.
+1. **Tab 1:** as **alice**, open "Product Launch Plan" under "My documents", or click **+ New document** and add some formatted text. It saves automatically.
 2. Click **Share**, pick **Bob** from the list and click **Share**. The note under the title now reads "Shared with Bob".
 3. **Tab 2:** open the same URL and log in as **bob**. The document appears under **"Shared with me"** with owner alice.
 4. As bob, edit the text. It autosaves. The title field and **Share** button are disabled, because only the owner can rename or share.
 5. Back as alice, reopen the document. Bob's changes are there.
 6. Log in as **carol**. The document does not appear in her lists.
 7. Click **Export .md** as either alice or bob to download the document as Markdown.
+
+## Known limitations
+
+- **Mocked authentication:** anyone can act as any seeded user. There are no passwords or sessions.
+- **No real-time collaboration:** two people editing the same document at once do not see each other's changes live, and the last save wins.
+- **Sharing:** shared users can always edit. There are no view-only roles, and access cannot be removed once shared.
+- **No delete:** documents cannot be deleted from the UI.
+- **No version history.**
+- **Import:** `.docx` and PDF are not supported. Markdown export flattens nested lists.
+- **AI Assist:**
+  - It needs a Gemini API key.
+  - Results depend on the model, so always check the preview.
+  - Input is limited to 8,000 characters, with 10 requests per minute per user. The rate limit is held in memory and resets when the server restarts.
+- **Free hosting:** the first load after the app has been idle can take about 50 seconds.
+
+## Screenshots
+
+See the [`screenshots/`](screenshots/) folder:
+
+- document list
+- editor
+- share dialog
+- AI Assist preview
+- bob's "Shared with me" view
 
 ## Local setup
 
