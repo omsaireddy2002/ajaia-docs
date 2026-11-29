@@ -829,31 +829,87 @@
   els.aiDialog.addEventListener('cancel', (e) => { e.preventDefault(); closeAi(); }); // Esc key
   els.aiDialog.addEventListener('click', (e) => { if (e.target === els.aiDialog) closeAi(); });
 
-  // Insert HTML as new blocks starting at a line boundary, via Quill's own paste conversion.
-  function insertBlocksAt(index, html) {
-    const pasted = quill.clipboard.convert({ html });
-    quill.updateContents(new Delta().retain(index).concat(pasted), 'user');
-    return pasted.length();
+  // >>> ai-apply (pure helpers; also exercised by a browser test harness)
+  // Quill stores each line as text followed by "\n", and the "\n" carries the line's format
+  // (heading, list item). A selection that ends just after that "\n" (e.g. triple-click) would
+  // otherwise delete the line break and merge the line into the next one.
+  function trimTrailingNewline(quill, range) {
+    let { index, length } = range;
+    while (length > 0 && quill.getText(index + length - 1, 1) === '\n') length--;
+    return { index, length };
   }
+
+  // Convert AI HTML to a Delta that always ends with a line break. Quill 2's clipboard.convert
+  // drops the trailing "\n" of a plain final paragraph ("<p>x</p>" -> "x"), which would make the
+  // result run into whatever line follows it.
+  function htmlToBlocks(quill, Delta, html) {
+    const delta = quill.clipboard.convert({ html });
+    const last = delta.ops[delta.ops.length - 1];
+    const endsWithNewline = last && typeof last.insert === 'string' && last.insert.endsWith('\n');
+    return endsWithNewline ? delta : delta.concat(new Delta().insert('\n'));
+  }
+
+  // Insert AI HTML as new block(s) on the line after the selection (or at the end of the document).
+  function aiInsertBelow(quill, Delta, range, html) {
+    const pasted = htmlToBlocks(quill, Delta, html);
+    let at = quill.getLength(); // after the final line
+    if (range) {
+      const r = trimTrailingNewline(quill, range);
+      const end = Math.min(r.index + r.length, quill.getLength() - 1);
+      const [line, offset] = quill.getLine(end);
+      if (line) at = end - offset + line.length(); // start of the next line
+    }
+    quill.updateContents(new Delta().retain(at).concat(pasted), 'user');
+    return at + pasted.length();
+  }
+
+  // Replace the selection with AI HTML without merging into neighbouring lines.
+  function aiReplaceSelection(quill, Delta, range, html) {
+    const pasted = htmlToBlocks(quill, Delta, html);
+    const { index: s, length } = trimTrailingNewline(quill, range);
+    const e = s + length;
+    // One plain paragraph = exactly one "\n" in the whole result (the final one) with no block format.
+    // (Quill merges it into the preceding text op, e.g. "end.\n", so count characters, not ops.)
+    const ops = pasted.ops;
+    const newlineCount = ops.reduce(
+      (n, op) => n + (typeof op.insert === 'string' ? op.insert.split('\n').length - 1 : 0), 0);
+    const last = ops[ops.length - 1];
+    const singlePlainParagraph = newlineCount === 1 && !last.attributes;
+
+    if (singlePlainParagraph) {
+      // Most common case (improve/fix one paragraph or a sentence): swap the text inline and keep
+      // the line's own format, so a heading stays a heading and a list item stays a list item.
+      const inline = pasted.slice(0, pasted.length() - 1);
+      quill.updateContents(new Delta().retain(s).delete(length).concat(inline), 'user');
+      return s + inline.length();
+    }
+
+    // Block result (list, heading, several paragraphs): put it on its own lines.
+    // Text before the selection on the first line stays there with its original format;
+    // text after the selection on the last line stays on its own line after the blocks.
+    const [firstLine, firstOffset] = quill.getLine(s);
+    const [lastLine, lastOffset] = quill.getLine(e);
+    const atLineStart = firstOffset === 0;
+    const lastLineEnd = e - lastOffset + (lastLine ? lastLine.length() - 1 : 0); // index of that line's "\n"
+    const atLineEnd = e >= lastLineEnd;
+
+    let delta = new Delta().retain(s);
+    if (!atLineStart) delta = delta.insert('\n', firstLine ? firstLine.formats() : {}); // end the prefix line
+    // When the selection reaches the end of its line, that line's "\n" goes too: the pasted
+    // blocks end with their own "\n", so keeping it would leave an empty line behind.
+    delta = delta.delete(length + (atLineEnd ? 1 : 0)).concat(pasted);
+    quill.updateContents(delta, 'user');
+    return s + (atLineStart ? 0 : 1) + pasted.length();
+  }
+  // <<< ai-apply
 
   function applyAi(mode) {
     if (!state.ai || !state.ai.html || !state.doc) return;
     const { range, html } = state.ai;
-    let at;
-    if (mode === 'replace' && range) {
-      quill.deleteText(range.index, range.length, 'user');
-      at = range.index;
-      quill.clipboard.dangerouslyPasteHTML(at, html, 'user');
-    } else {
-      // Below the selection (or at the end of the document): start of the line after it.
-      const end = range ? range.index + range.length : quill.getLength() - 1;
-      const idx = Math.max(0, Math.min(end, quill.getLength() - 1));
-      const [line, offset] = quill.getLine(idx);
-      at = line ? idx - offset + line.length() : quill.getLength();
-      at = Math.min(at, quill.getLength());
-      const n = insertBlocksAt(at, html);
-      quill.setSelection(at + n, 0, 'silent');
-    }
+    const caret = mode === 'replace' && range
+      ? aiReplaceSelection(quill, Delta, range, html)
+      : aiInsertBelow(quill, Delta, range, html);
+    quill.setSelection(Math.min(caret, quill.getLength() - 1), 0, 'silent');
     state.lastRange = null;
     closeAi();
     toast(mode === 'replace' ? 'Selection replaced with AI suggestion' : 'AI suggestion inserted');
