@@ -92,6 +92,48 @@ describe('document sharing access control', () => {
     expect(doc.sharedWith.map(String)).toEqual([ids.bob]);
   });
 
+  test('saved content is sanitized server-side but keeps editor formatting', async () => {
+    const id = await createDoc('alice');
+    const malicious =
+      '<h1>Title</h1><p><strong>bold</strong> <em>it</em> <u>u</u></p>' +
+      '<ol><li data-list="bullet">item</li></ol>' +
+      '<script>alert(1)</script><img src=x onerror="alert(2)">' +
+      '<p onclick="alert(3)">click</p><a href="javascript:alert(4)">bad link</a>';
+
+    const res = await request(app).patch(`/api/documents/${id}`).set(as('alice')).send({ content: malicious });
+    expect(res.status).toBe(200);
+
+    const saved = (await Document.findById(id)).content;
+    expect(saved).not.toMatch(/<script|onerror|onclick|javascript:|<img/i);
+    expect(saved).toContain('<h1>Title</h1>');
+    expect(saved).toContain('<strong>bold</strong>');
+    expect(saved).toContain('<li data-list="bullet">item</li>');
+  });
+
+  test('owner and shared user can export to Markdown; others get 403', async () => {
+    const id = await createDoc('alice', 'Q3: Plan/Draft?');
+    const html =
+      '<h1>Roadmap</h1><p><strong>bold</strong> <em>it</em> <u>under</u> <a href="https://example.com">link</a></p>' +
+      '<ol><li data-list="bullet">apple</li><li data-list="bullet">pear</li></ol>' +
+      '<ol><li data-list="ordered">first</li><li data-list="ordered">second</li></ol>';
+    await request(app).patch(`/api/documents/${id}`).set(as('alice')).send({ content: html }).expect(200);
+    await request(app).post(`/api/documents/${id}/share`).set(as('alice')).send({ username: 'bob' }).expect(200);
+
+    for (const user of ['alice', 'bob']) {
+      const res = await request(app).get(`/api/documents/${id}/export.md`).set(as(user));
+      expect(res.status).toBe(200);
+      expect(res.headers['content-type']).toMatch(/^text\/markdown/);
+      expect(res.headers['content-disposition']).toMatch(/attachment; filename="Q3 PlanDraft\.md"/);
+      expect(res.text).toContain('# Roadmap');
+      expect(res.text).toContain('**bold** *it* under [link](https://example.com)');
+      expect(res.text).toContain('- apple\n- pear');
+      expect(res.text).toContain('1. first\n2. second');
+    }
+
+    const denied = await request(app).get(`/api/documents/${id}/export.md`).set(as('carol'));
+    expect(denied.status).toBe(403);
+  });
+
   test('importing an unsupported file type returns 400', async () => {
     const res = await request(app)
       .post('/api/documents/import')

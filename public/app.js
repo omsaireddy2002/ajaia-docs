@@ -6,6 +6,7 @@
     saveStatus: $('saveStatus'),
     saveBtn: $('saveBtn'),
     shareBtn: $('shareBtn'),
+    exportBtn: $('exportBtn'),
     newBtn: $('newBtn'),
     importInput: $('importInput'),
     ownedList: $('ownedList'),
@@ -184,6 +185,7 @@
     els.title.value = '';
     els.title.disabled = true;
     els.shareBtn.disabled = true;
+    els.exportBtn.disabled = true;
     els.saveBtn.disabled = true;
     els.editorWrap.classList.add('hidden');
     els.emptyState.classList.remove('hidden');
@@ -203,6 +205,7 @@
     els.title.disabled = !doc.isOwner;
     els.title.title = doc.isOwner ? '' : 'Only the owner can rename';
     els.shareBtn.disabled = !doc.isOwner;
+    els.exportBtn.disabled = false;
     state.loading = true;
     quill.setContents([]);
     quill.clipboard.dangerouslyPasteHTML(doc.content || '');
@@ -261,6 +264,57 @@
       if (state.dirty) save();
     }
   });
+
+  // ---------- export ----------
+
+  // A plain <a href> can't send the x-user-id header, so fetch the file and download it from a Blob.
+  els.exportBtn.onclick = async () => {
+    if (!state.doc) return;
+    if (state.dirty) {
+      await save();
+      if (state.dirty) return; // save failed; error already shown
+    }
+    els.exportBtn.disabled = true;
+    try {
+      let res;
+      try {
+        res = await fetch(`/api/documents/${state.doc.id}/export.md`, { headers: { 'x-user-id': state.userId } });
+      } catch {
+        throw new Error('Network error. Is the server running?');
+      }
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || `Export failed (${res.status})`);
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filenameFrom(res.headers.get('Content-Disposition')) || `${state.doc.title}.md`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      showError(err.message);
+    } finally {
+      els.exportBtn.disabled = !state.doc;
+    }
+  };
+
+  function filenameFrom(header) {
+    if (!header) return '';
+    const star = /filename\*=UTF-8''([^;]+)/i.exec(header);
+    if (star) {
+      try {
+        return decodeURIComponent(star[1]);
+      } catch {
+        /* fall through */
+      }
+    }
+    const plain = /filename="([^"]+)"/i.exec(header);
+    return plain ? plain[1] : '';
+  }
 
   els.newBtn.onclick = async () => {
     if (!confirmDiscard()) return;

@@ -3,6 +3,8 @@ const express = require('express');
 const mongoose = require('mongoose');
 const multer = require('multer');
 const { marked } = require('marked');
+const sanitizeHtml = require('sanitize-html');
+const TurndownService = require('turndown');
 
 // ---------- Models ----------
 
@@ -74,6 +76,55 @@ function escapeHtml(s) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+}
+
+// Allow-list matching what the editor produces (plus common Markdown output).
+// Everything else (scripts, event handlers, styles, iframes, javascript: URLs) is stripped.
+const SANITIZE_OPTIONS = {
+  allowedTags: [
+    'p', 'br', 'strong', 'b', 'em', 'i', 'u', 's', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+    'ul', 'ol', 'li', 'blockquote', 'pre', 'code', 'a', 'hr',
+  ],
+  allowedAttributes: { a: ['href'], li: ['data-list'] },
+  allowedSchemes: ['http', 'https', 'mailto'],
+};
+
+function sanitizeContent(html) {
+  return sanitizeHtml(html, SANITIZE_OPTIONS);
+}
+
+// ---------- HTML -> Markdown (export) ----------
+
+const turndown = new TurndownService({ headingStyle: 'atx', bulletListMarker: '-', emDelimiter: '*' });
+
+// Quill 2 renders every list as <ol> and marks each item with data-list="bullet" | "ordered",
+// so the list type must come from the <li>, not the parent element.
+turndown.addRule('quillListItem', {
+  filter: (node) => node.nodeName === 'LI' && !!node.getAttribute('data-list'),
+  replacement: (content, node) => {
+    let prefix = '- ';
+    if (node.getAttribute('data-list') === 'ordered') {
+      let n = 1;
+      for (let s = node.previousElementSibling; s && s.getAttribute('data-list') === 'ordered'; s = s.previousElementSibling) n++;
+      prefix = `${n}. `;
+    }
+    const body = content.replace(/^\n+/, '').replace(/\n+$/, '').replace(/\n/g, '\n   ');
+    return prefix + body + (node.nextSibling ? '\n' : '');
+  },
+});
+
+// Markdown has no underline syntax. Keep the text and drop the formatting
+// rather than emitting raw <u> HTML, so the export stays plain Markdown.
+turndown.addRule('underline', { filter: ['u'], replacement: (content) => content });
+
+function exportFilename(title) {
+  const clean = title
+    .replace(/[\\/:*?"<>|\x00-\x1f]/g, '') // characters invalid in file names
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^\.+/, '')
+    .slice(0, 100);
+  return `${clean || 'document'}.md`;
 }
 
 function txtToHtml(text) {
@@ -190,7 +241,7 @@ api.post(
   '/',
   asyncH(async (req, res) => {
     const title = validateTitle(req.body.title === undefined ? 'Untitled document' : req.body.title);
-    const content = typeof req.body.content === 'string' ? req.body.content : '';
+    const content = typeof req.body.content === 'string' ? sanitizeContent(req.body.content) : '';
     const doc = await Document.create({ title, content, owner: req.user._id });
     await doc.populate('owner', 'username name');
     res.status(201).json(serializeDoc(doc, req.user));
@@ -210,7 +261,7 @@ api.post(
     if (!req.file) throw new HttpError(400, 'No file uploaded. Use form field "file".');
     const ext = path.extname(req.file.originalname).toLowerCase();
     const text = req.file.buffer.toString('utf8');
-    const content = ext === '.md' ? marked.parse(text) : txtToHtml(text);
+    const content = sanitizeContent(ext === '.md' ? marked.parse(text) : txtToHtml(text));
     const baseTitle = path.basename(req.file.originalname, ext).trim() || 'Imported document';
     const title = validateTitle(baseTitle.slice(0, 200));
     const doc = await Document.create({ title, content, owner: req.user._id });
@@ -220,6 +271,14 @@ api.post(
 );
 
 api.get('/:id', loadDoc, (req, res) => res.json(serializeDoc(req.doc, req.user)));
+
+// Export is read-only, so owners and shared users can both use it (loadDoc enforces canAccess).
+api.get('/:id/export.md', loadDoc, (req, res) => {
+  const markdown = turndown.turndown(req.doc.content || '');
+  res.attachment(exportFilename(req.doc.title)); // sets Content-Disposition (handles non-ASCII titles)
+  res.type('text/markdown; charset=utf-8');
+  res.send(`${markdown}\n`);
+});
 
 api.patch(
   '/:id',
@@ -235,7 +294,7 @@ api.patch(
     }
     if (content !== undefined) {
       if (typeof content !== 'string') throw new HttpError(400, 'Content must be a string.');
-      req.doc.content = content;
+      req.doc.content = sanitizeContent(content);
     }
     await req.doc.save();
     res.json(serializeDoc(req.doc, req.user));
