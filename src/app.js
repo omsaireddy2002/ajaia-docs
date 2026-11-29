@@ -5,6 +5,7 @@ const multer = require('multer');
 const { marked } = require('marked');
 const sanitizeHtml = require('sanitize-html');
 const TurndownService = require('turndown');
+const { createAiRouter } = require('./ai');
 
 // ---------- Models ----------
 
@@ -148,19 +149,20 @@ const requireUser = asyncH(async (req, res, next) => {
   next();
 });
 
-// Loads :id doc and enforces access. Sets req.doc.
-const loadDoc = asyncH(async (req, res, next) => {
-  if (!mongoose.isValidObjectId(req.params.id)) {
-    throw new HttpError(404, 'Document not found.');
-  }
-  const doc = await Document.findById(req.params.id)
+// Loads a document and enforces canAccess. 404 for invalid/missing ids, 403 without access.
+async function findAccessibleDoc(id, user) {
+  if (!mongoose.isValidObjectId(id)) throw new HttpError(404, 'Document not found.');
+  const doc = await Document.findById(id)
     .populate('owner', 'username name')
     .populate('sharedWith', 'username name');
   if (!doc) throw new HttpError(404, 'Document not found.');
-  if (!canAccess(doc, req.user)) {
-    throw new HttpError(403, 'You do not have access to this document.');
-  }
-  req.doc = doc;
+  if (!canAccess(doc, user)) throw new HttpError(403, 'You do not have access to this document.');
+  return doc;
+}
+
+// Loads :id doc and enforces access. Sets req.doc.
+const loadDoc = asyncH(async (req, res, next) => {
+  req.doc = await findAccessibleDoc(req.params.id, req.user);
   next();
 });
 
@@ -322,6 +324,7 @@ api.post(
 );
 
 app.use('/api/documents', api);
+app.use('/api/ai', createAiRouter({ requireUser, findAccessibleDoc, sanitizeContent, HttpError, asyncH }));
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));
 
@@ -334,6 +337,9 @@ app.use((err, req, res, next) => {
     return res.status(400).json({ error: Object.values(err.errors).map((e) => e.message).join(' ') });
   }
   const status = err.status || 500;
+  // Deliberate HttpErrors (incl. 502/503/504 from the AI service) carry user-safe messages;
+  // anything unexpected is logged and hidden behind a generic message.
+  if (err instanceof HttpError) return res.status(status).json({ error: err.message });
   if (status >= 500) console.error(err);
   res.status(status).json({ error: status >= 500 ? 'Internal server error.' : err.message });
 });

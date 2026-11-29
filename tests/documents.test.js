@@ -134,6 +134,48 @@ describe('document sharing access control', () => {
     expect(denied.status).toBe(403);
   });
 
+  test('AI assist: 403 without access, sanitized HTML on success, 503 without a key', async () => {
+    const originalKey = process.env.GEMINI_API_KEY;
+    // Mock the Gemini HTTP call; no real network. The response includes a <script> that must be stripped.
+    const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: '```html\n<ul><li>Point one</li></ul><script>alert(1)</script><p onclick="x()">Done</p>\n```' }] } }],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+    try {
+      process.env.GEMINI_API_KEY = 'test-key-not-real';
+      const id = await createDoc('alice', 'Launch plan');
+      const body = { documentId: id, action: 'summarize', text: 'We launch in May. Marketing starts in April.' };
+
+      const denied = await request(app).post('/api/ai/assist').set(as('carol')).send(body);
+      expect(denied.status).toBe(403);
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      const ok = await request(app).post('/api/ai/assist').set(as('alice')).send(body);
+      expect(ok.status).toBe(200);
+      expect(ok.body.html).toBe('<ul><li>Point one</li></ul><p>Done</p>');
+      expect(ok.body.html).not.toMatch(/script|onclick|```/);
+      // The key is sent in a header, never in the URL.
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(url).toMatch(/generativelanguage\.googleapis\.com\/.*:generateContent$/);
+      expect(url).not.toContain('test-key-not-real');
+      expect(init.headers['x-goog-api-key']).toBe('test-key-not-real');
+
+      delete process.env.GEMINI_API_KEY;
+      const noKey = await request(app).post('/api/ai/assist').set(as('alice')).send(body);
+      expect(noKey.status).toBe(503);
+      expect(noKey.body.error).toMatch(/not configured/i);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      fetchMock.mockRestore();
+      if (originalKey === undefined) delete process.env.GEMINI_API_KEY;
+      else process.env.GEMINI_API_KEY = originalKey;
+    }
+  });
+
   test('importing an unsupported file type returns 400', async () => {
     const res = await request(app)
       .post('/api/documents/import')
