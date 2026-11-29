@@ -4,6 +4,8 @@ A lightweight collaborative document editor inspired by Google Docs. Users can c
 
 **Live URL:** https://ajaia-docs-27fz.onrender.com
 
+**Walkthrough video:** https://www.loom.com/share/58e7fc0963484c6eb40eef40d499107a
+
 > Hosted on Render's free tier. If the app has been idle, the first load can take about 50 seconds while the service wakes up.
 
 ## Features
